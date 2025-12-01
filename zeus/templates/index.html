@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minha IA - Dev Mode</title>
+    <style>
+        :root {
+            --bg-color: #212121;
+            --chat-bg: #2f2f2f;
+            --input-bg: #424242;
+            --user-msg-bg: #3b82f6; /* Azul moderno */
+            --ai-msg-bg: #424242;
+            --text-color: #ececec;
+            --accent: #60a5fa;
+        }
+
+        body {
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        /* Header */
+        header {
+            padding: 15px;
+            background-color: var(--chat-bg);
+            border-bottom: 1px solid #444;
+            text-align: center;
+            font-weight: 600;
+            letter-spacing: 1px;
+        }
+
+        /* Área de Chat */
+        #chat-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            scroll-behavior: smooth;
+        }
+
+        .message {
+            max-width: 80%;
+            padding: 12px 16px;
+            border-radius: 12px;
+            line-height: 1.5;
+            position: relative;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .user-message {
+            align-self: flex-end;
+            background-color: var(--user-msg-bg);
+            border-bottom-right-radius: 2px;
+        }
+
+        .ai-message {
+            align-self: flex-start;
+            background-color: var(--ai-msg-bg);
+            border-bottom-left-radius: 2px;
+        }
+
+        .ai-name, .user-name {
+            font-size: 0.75rem;
+            margin-bottom: 4px;
+            opacity: 0.7;
+            display: block;
+        }
+
+        /* Área de Input */
+        #input-area {
+            padding: 20px;
+            background-color: var(--chat-bg);
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            padding: 15px;
+            border-radius: 25px;
+            border: 1px solid #555;
+            background-color: var(--input-bg);
+            color: white;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+
+        input[type="text"]:focus {
+            border-color: var(--accent);
+        }
+
+        button {
+            background-color: var(--user-msg-bg);
+            color: white;
+            border: none;
+            padding: 15px 20px;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        button:hover {
+            background-color: #2563eb;
+        }
+
+        /* Animação de digitação */
+        .typing-indicator {
+            display: none;
+            font-style: italic;
+            font-size: 0.8rem;
+            color: #888;
+            margin-left: 20px;
+            margin-bottom: 5px;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        /* Scrollbar customizada */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg-color); }
+        ::-webkit-scrollbar-thumb { background: #555; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        NEURAL CORE (Local Build)
+    </header>
+
+    <div id="chat-container">
+        <div class="message ai-message">
+            <span class="ai-name">Sistema</span>
+            Olá. Estou pronta para iniciar os testes. O módulo de treinamento do Google Education está em espera.
+        </div>
+    </div>
+
+    <div class="typing-indicator" id="typing">A IA está gerando resposta...</div>
+
+    <div id="input-area">
+        <input type="text" id="user-input" placeholder="Digite sua mensagem para testar a rede..." autocomplete="off">
+        <button onclick="enviarMensagem()">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+        </button>
+    </div>
+
+    <script>
+        const chatContainer = document.getElementById('chat-container');
+        const userInput = document.getElementById('user-input');
+        const typingIndicator = document.getElementById('typing');
+
+        // Permitir enviar com Enter
+        userInput.addEventListener("keypress", function(event) {
+            if (event.key === "Enter") {
+                enviarMensagem();
+            }
+        });
+
+        async function enviarMensagem() {
+            const texto = userInput.value.trim();
+            if (!texto) return;
+
+            // 1. Adicionar mensagem do usuário na tela
+            adicionarMensagem(texto, 'user');
+            userInput.value = '';
+            
+            // 2. Mostrar indicador de digitação
+            typingIndicator.style.display = 'block';
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+
+            try {
+                // 3. Enviar para o Python (Backend)
+                const response = await fetch('/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ mensagem: texto })
+                });
+
+                const data = await response.json();
+
+                // 4. Adicionar resposta da IA
+                typingIndicator.style.display = 'none';
+                adicionarMensagem(data.resposta, 'ai');
+
+            } catch (error) {
+                typingIndicator.style.display = 'none';
+                adicionarMensagem("Erro de conexão com o núcleo Python.", 'ai');
+                console.error('Erro:', error);
+            }
+        }
+
+        function adicionarMensagem(texto, remetente) {
+            const div = document.createElement('div');
+            div.classList.add('message');
+            div.classList.add(remetente === 'user' ? 'user-message' : 'ai-message');
+            
+            const nameSpan = document.createElement('span');
+            nameSpan.classList.add(remetente === 'user' ? 'user-name' : 'ai-name');
+            nameSpan.innerText = remetente === 'user' ? 'Você' : 'IA Local';
+
+            div.appendChild(nameSpan);
+            div.append(texto);
+            chatContainer.appendChild(div);
+            
+            // Auto scroll para o final
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+    </script>
+</body>
+</html>
