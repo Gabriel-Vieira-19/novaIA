@@ -2,88 +2,89 @@ import torch
 import torch.nn.functional as F
 import numpy as np
 from meu_modelo import MinhaIAGenerativa
+import re
 
-# Configurações
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
 class GeradorNeural:
     def __init__(self, caminho_modelo='minha_ia.pth'):
         self.modelo = None
-        self.int2char = {}
-        self.char2int = {}
+        self.word2int = {}
+        self.int2word = {}
         self.carregar_modelo(caminho_modelo)
 
     def carregar_modelo(self, caminho):
         try:
-            print(f"--- Carregando modelo neural de {caminho} ---")
             checkpoint = torch.load(caminho, map_location=DEVICE)
+            self.word2int = checkpoint['word2int']
+            self.int2word = checkpoint['int2word']
+            self.vocab_size = checkpoint['vocab_size']
             
-            # Recupera os dicionários (Números <-> Letras)
-            self.int2char = checkpoint['int2char']
-            self.char2int = checkpoint['char2int']
-            
-            # Recria a estrutura da rede
-            vocab_size = len(self.int2char)
-            self.modelo = MinhaIAGenerativa(vocab_size, 128, 256).to(DEVICE)
-            
-            # Carrega os pesos treinados
+            self.modelo = MinhaIAGenerativa(self.vocab_size, 128, 256).to(DEVICE)
             self.modelo.load_state_dict(checkpoint['model_state'])
-            self.modelo.eval() # Modo de avaliação (desliga aprendizado)
-            print("--- Modelo carregado com sucesso! ---")
-            
-        except FileNotFoundError:
-            print("ERRO: Arquivo 'minha_ia.pth' não encontrado. Rode o treinamento.py primeiro!")
+            self.modelo.eval()
+        except:
+            print("Aviso: Modelo não carregado.")
 
-    def prever_proxima_letra(self, modelo, char_input, h, temperatura=0.8):
-        # Transforma letra em tensor
-        x = np.array([[self.char2int[char_input]]])
+    def tokenizar(self, texto):
+        return re.findall(r"\w+|[^\w\s]", texto.lower(), re.UNICODE)
+
+    def prever_proxima_palavra(self, modelo, words_input, h, temperatura=0.5):
+        # Se a lista vier vazia, usa <UNK>
+        last_word = words_input[-1] if words_input else "<UNK>"
+        
+        # Se a palavra não existe no dicionário, usa o código do <UNK>
+        idx = self.word2int.get(last_word, self.word2int.get("<UNK>", 0))
+        
+        x = np.array([[idx]])
         x = torch.from_numpy(x).to(DEVICE)
         
-        # Passa pela rede
         out, h = modelo(x, h)
-        
-        # APLICA A TEMPERATURA
-        # Temperatura alta (1.0+) = Texto louco e criativo
-        # Temperatura baixa (0.2) = Texto repetitivo e seguro ("de a de a")
         prob = F.softmax(out / temperatura, dim=1).data
         
-        # Sorteia com base nas probabilidades ajustadas
-        p, top_ch = prob.topk(3)
-        top_ch = top_ch.cpu().numpy().squeeze()
+        p, top_idx = prob.topk(3)
+        top_idx = top_idx.cpu().numpy().squeeze()
         p = p.cpu().numpy().squeeze()
-        
-        # Normaliza para garantir que a soma seja 1
         p = p / p.sum()
         
-        char_index = np.random.choice(top_ch, p=p)
-        
-        return self.int2char[char_index], h
+        word_idx = np.random.choice(top_idx, p=p)
+        return self.int2word[word_idx], h
 
-    def gerar_texto(self, inicio_texto, tamanho=100):
-        if not self.modelo:
-            return "[Erro: Cérebro não encontrado]"
+    def gerar_texto(self, inicio_texto, tamanho_maximo=50):
+        if not self.modelo: return ""
 
         modelo = self.modelo
         h = modelo.inicializar_estados(1, DEVICE)
         
-        # "Aquecimento": Passa o texto inicial pela rede para ela pegar o contexto
-        # Se o texto inicial tiver caracteres que a IA nunca viu, ignoramos
-        frase_atual = []
-        for ch in inicio_texto:
-            if ch in self.char2int:
-                _, h = self.prever_proxima_letra(modelo, ch, h)
-                frase_atual.append(ch)
+        # Tokeniza o prompt inicial
+        tokens = self.tokenizar(inicio_texto)
         
-        # Se não sobrou nada (ex: caracteres estranhos), começa com espaço
-        if not frase_atual:
-            frase_atual = [' ']
-
-        # Geração de fato (O futuro)
-        proxima_letra = frase_atual[-1]
-        texto_gerado = []
+        # Aquecimento: passa as palavras iniciais
+        for w in tokens:
+            if w in self.word2int: # Só passa se conhecer a palavra
+                _, h = self.prever_proxima_palavra(modelo, [w], h)
         
-        for _ in range(tamanho):
-            proxima_letra, h = self.prever_proxima_letra(modelo, proxima_letra, h)
-            texto_gerado.append(proxima_letra)
+        palavras_geradas = []
+        # Garante que tem algo para começar
+        ultima_palavra = tokens[-1] if tokens and tokens[-1] in self.word2int else "."
 
-        return "".join(texto_gerado)
+        for i in range(tamanho_maximo):
+            proxima, h = self.prever_proxima_palavra(modelo, [ultima_palavra], h)
+            
+            if proxima == "<UNK>": continue # Pula desconhecidos
+            
+            palavras_geradas.append(proxima)
+            ultima_palavra = proxima
+            
+            if proxima in ['.', '!', '?', '\n']:
+                break
+
+        # Reconstrói a frase cuidando da pontuação
+        texto = ""
+        for w in palavras_geradas:
+            if w in ['.', ',', '!', '?', ':', ';']:
+                texto = texto.rstrip() + w + " "
+            else:
+                texto += w + " "
+                
+        return texto.strip()

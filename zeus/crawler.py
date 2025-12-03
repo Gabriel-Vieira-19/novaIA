@@ -1,66 +1,40 @@
 import requests
 from bs4 import BeautifulSoup
-import time
 import re
 
 class CrawlerEducativo:
     def __init__(self):
-        # Cabeçalho para parecer um navegador real e não ser bloqueado
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
 
     def extrair_texto_url(self, url):
-        print(f"--- Lendo: {url} ---")
+        print(f"--- 🕷️ Lendo: {url} ---")
         try:
             response = requests.get(url, headers=self.headers, timeout=10)
-            
-            if response.status_code != 200:
-                print(f"Erro ao acessar {url}: Status {response.status_code}")
-                return None
+            if response.status_code != 200: return None
 
             soup = BeautifulSoup(response.content, 'html.parser')
 
-            # 1. REMOVER ELEMENTOS INÚTEIS DO HTML
-            # Remove tabelas, scripts, estilos, referências e menus laterais
-            for item in soup(["script", "style", "header", "footer", "nav", "table", "sup", "span"]):
-                item.decompose()
+            # Pega o conteúdo principal
+            content = soup.find(id="bodyContent") or soup.body
+            
+            texto_final = ""
+            
+            # Itera apenas sobre parágrafos <p> para garantir estrutura
+            # Pega os 10 primeiros parágrafos (geralmente contêm o resumo importante)
+            for i, p in enumerate(content.find_all("p")):
+                texto_limpo = p.get_text().strip()
+                if texto_limpo:
+                    # Adiciona duas quebras de linha para marcar fim de parágrafo
+                    texto_final += texto_limpo + "\n\n" 
+                if i > 10: break
 
-            texto = soup.get_text()
-
-            # 2. LIMPEZA AVANÇADA COM REGEX (A Mágica acontece aqui)
+            # Limpezas finais (remove citações [1], etc)
+            texto_final = re.sub(r'\[.*?\]', '', texto_final)
             
-            # Remove citações como [1], [30], [nota 1]
-            texto = re.sub(r'\[.*?\]', '', texto)
-            
-            # Remove excesso de espaços e quebras de linha acumuladas
-            texto = re.sub(r'\s+', ' ', texto)
-            
-            # Tenta remover pedaços de código que começam com variaveis comuns (filtro básico)
-            # (Isso ajuda a limpar aquele "print_function" que apareceu no seu print)
-            texto = re.sub(r'.*?import .*?', '', texto) 
-            
-            # 3. FILTRO DE FRASES CURTAS (Remove menus que sobraram)
-            # Se a frase tem menos de 20 caracteres, provavelmente é lixo (ex: "Editar", "Menu")
-            frases = []
-            for frase in texto.split('.'):
-                if len(frase.strip()) > 30:
-                    frases.append(frase.strip())
-            
-            texto_limpo = '. '.join(frases) + '.'
-            
-            return texto_limpo
+            return texto_final.strip()
 
         except Exception as e:
-            print(f"Falha ao processar {url}: {e}")
+            print(f"Erro no Crawler: {e}")
             return None
-
-# --- Área de Teste Rápido ---
-if __name__ == "__main__":
-    crawler = CrawlerEducativo()
-    # Exemplo com uma página da Wikipédia (simulando um artigo educativo)
-    artigo = crawler.extrair_texto_url("https://pt.wikipedia.org/wiki/Inteligência_artificial")
-    
-    if artigo:
-        print(f"Sucesso! Extraídos {len(artigo)} caracteres.")
-        print("Início do texto:", artigo[:500]) # Mostra os primeiros 500 caracteres
